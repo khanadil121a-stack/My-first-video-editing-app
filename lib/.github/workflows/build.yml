@@ -1,0 +1,31 @@
+name: Build APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Build APK
+        run: |
+          mkdir /tmp/src
+          cp -r lib pubspec.yaml /tmp/src/
+          flutter create --project-name my_video_editor --org com.myeditor .
+          cp -r /tmp/src/lib/. lib/
+          cp /tmp/src/pubspec.yaml pubspec.yaml
+          flutter pub get
+          flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: my-video-editor-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
