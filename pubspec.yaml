@@ -1,0 +1,16 @@
+name: my_video_editor
+description: Basic video editor
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  video_player: ^2.8.0
+  image_picker: ^1.0.0
+
+flutter:
+  uses-material-design: true
