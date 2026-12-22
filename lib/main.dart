@@ -1,113 +1,175 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:video_player/video_player.dart';
 
-void main() => runApp(const EditorApp());
+void main() => runApp(const SceneApp());
 
-class EditorApp extends StatelessWidget {
-  const EditorApp({super.key});
+class SceneApp extends StatelessWidget {
+  const SceneApp({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'My Video Editor',
+        title: 'Scene Editor',
         debugShowCheckedModeBanner: false,
         theme: ThemeData.dark(useMaterial3: true),
-        home: const EditorPage(),
+        home: const ScenePage(),
       );
 }
 
-class EditorPage extends StatefulWidget {
-  const EditorPage({super.key});
-  @override
-  State<EditorPage> createState() => _EditorPageState();
+class Layer {
+  final File file;
+  Offset pos;
+  double scale;
+  double rotation;
+  Layer(this.file,
+      {this.pos = const Offset(80, 160), this.scale = 1, this.rotation = 0});
 }
 
-class _EditorPageState extends State<EditorPage> {
-  VideoPlayerController? _c;
-
-  Future<void> _pick() async {
-    final f = await ImagePicker().pickVideo(source: ImageSource.gallery);
-    if (f == null) return;
-    await _c?.dispose();
-    final c = VideoPlayerController.file(File(f.path));
-    await c.initialize();
-    c.addListener(() {
-      if (mounted) setState(() {});
-    });
-    setState(() => _c = c);
-  }
-
-  String _fmt(Duration d) {
-    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
-    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
-    return '$m:$s';
-  }
-
+class ScenePage extends StatefulWidget {
+  const ScenePage({super.key});
   @override
-  void dispose() {
-    _c?.dispose();
-    super.dispose();
+  State<ScenePage> createState() => _ScenePageState();
+}
+
+class _ScenePageState extends State<ScenePage> {
+  final _picker = ImagePicker();
+  File? _bg;
+  final List<Layer> _layers = [];
+  Layer? _selected;
+  double _baseScale = 1;
+  double _baseRotation = 0;
+
+  Future<void> _pickBackground() async {
+    final f = await _picker.pickImage(source: ImageSource.gallery);
+    if (f == null) return;
+    setState(() => _bg = File(f.path));
+  }
+
+  Future<void> _addCharacter() async {
+    final f = await _picker.pickImage(source: ImageSource.gallery);
+    if (f == null) return;
+    final layer = Layer(File(f.path));
+    setState(() {
+      _layers.add(layer);
+      _selected = layer;
+    });
+  }
+
+  void _deleteSelected() {
+    final s = _selected;
+    if (s == null) return;
+    setState(() {
+      _layers.remove(s);
+      _selected = null;
+    });
+  }
+
+  Widget _buildLayer(Layer l) {
+    final isSelected = identical(l, _selected);
+    return Positioned(
+      left: l.pos.dx,
+      top: l.pos.dy,
+      child: GestureDetector(
+        onTap: () => setState(() => _selected = l),
+        onScaleStart: (d) {
+          _baseScale = l.scale;
+          _baseRotation = l.rotation;
+          setState(() => _selected = l);
+        },
+        onScaleUpdate: (d) => setState(() {
+          l.pos += d.focalPointDelta;
+          l.scale = (_baseScale * d.scale).clamp(0.2, 5.0).toDouble();
+          l.rotation = _baseRotation + d.rotation;
+        }),
+        child: Transform.rotate(
+          angle: l.rotation,
+          child: Transform.scale(
+            scale: l.scale,
+            child: Container(
+              width: 150,
+              decoration: BoxDecoration(
+                border: Border.all(
+                  color: isSelected ? Colors.amber : Colors.transparent,
+                  width: 2,
+                ),
+              ),
+              child: Image.file(l.file, fit: BoxFit.contain),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final c = _c;
     return Scaffold(
-      appBar: AppBar(title: const Text('My Video Editor')),
+      appBar: AppBar(title: const Text('Scene Editor')),
       body: SafeArea(
-        child: c == null
-            ? Center(
-                child: FilledButton.icon(
-                  onPressed: _pick,
-                  icon: const Icon(Icons.video_library),
-                  label: const Text('Video chuno'),
-                ),
-              )
-            : Column(
-                children: [
-                  Expanded(
-                    child: Center(
-                      child: AspectRatio(
-                        aspectRatio: c.value.aspectRatio,
-                        child: VideoPlayer(c),
+        child: Column(
+          children: [
+            Expanded(
+              child: Center(
+                child: AspectRatio(
+                  aspectRatio: 9 / 16,
+                  child: ClipRect(
+                    child: GestureDetector(
+                      onTap: () => setState(() => _selected = null),
+                      child: Stack(
+                        children: [
+                          Positioned.fill(
+                            child: _bg == null
+                                ? Container(
+                                    color: Colors.grey.shade900,
+                                    alignment: Alignment.center,
+                                    child: const Text(
+                                      'Tap "Background" to choose an image',
+                                      textAlign: TextAlign.center,
+                                    ),
+                                  )
+                                : Image.file(_bg!, fit: BoxFit.cover),
+                          ),
+                          ..._layers.map(_buildLayer),
+                        ],
                       ),
                     ),
                   ),
-                  Slider(
-                    value: c.value.position.inMilliseconds
-                        .clamp(0, c.value.duration.inMilliseconds)
-                        .toDouble(),
-                    max: c.value.duration.inMilliseconds
-                        .clamp(1, 1 << 31)
-                        .toDouble(),
-                    onChanged: (v) =>
-                        c.seekTo(Duration(milliseconds: v.toInt())),
+                ),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text(
+                'Drag to move. Pinch to resize and rotate.',
+                style: TextStyle(fontSize: 12),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(10),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.center,
+                children: [
+                  FilledButton.icon(
+                    onPressed: _pickBackground,
+                    icon: const Icon(Icons.image),
+                    label: const Text('Background'),
                   ),
-                  Text(
-                      '${_fmt(c.value.position)} / ${_fmt(c.value.duration)}'),
-                  Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        IconButton.filled(
-                          iconSize: 36,
-                          onPressed: () => c.value.isPlaying
-                              ? c.pause()
-                              : c.play(),
-                          icon: Icon(c.value.isPlaying
-                              ? Icons.pause
-                              : Icons.play_arrow),
-                        ),
-                        OutlinedButton(
-                          onPressed: _pick,
-                          child: const Text('Dusra video'),
-                        ),
-                      ],
-                    ),
+                  FilledButton.icon(
+                    onPressed: _addCharacter,
+                    icon: const Icon(Icons.person_add),
+                    label: const Text('Character'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _selected == null ? null : _deleteSelected,
+                    icon: const Icon(Icons.delete),
+                    label: const Text('Delete'),
                   ),
                 ],
               ),
+            ),
+          ],
+        ),
       ),
     );
   }
