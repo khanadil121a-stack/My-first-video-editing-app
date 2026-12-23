@@ -1,0 +1,79 @@
+import 'dart:io';
+import 'package:flutter/material.dart';
+
+class Ratio {
+  final String name;
+  final String label;
+  final String hint;
+  final double value;
+  final IconData icon;
+  const Ratio(this.name, this.label, this.hint, this.value, this.icon);
+}
+
+const List<Ratio> ratios = [
+  Ratio('Vertical', '9:16', 'Shorts, Reels', 9 / 16, Icons.smartphone),
+  Ratio('Landscape', '16:9', 'YouTube', 16 / 9, Icons.tv),
+  Ratio('Square', '1:1', 'Posts', 1, Icons.crop_square),
+  Ratio('Portrait', '4:5', 'Instagram', 4 / 5, Icons.crop_portrait),
+];
+
+class Xform {
+  final Offset pos;
+  final double scale;
+  final double rotation;
+  const Xform(this.pos, this.scale, this.rotation);
+}
+
+class Keyframe {
+  final double time;
+  final Xform x;
+  const Keyframe(this.time, this.x);
+}
+
+class Layer {
+  final File file;
+  final double width;
+  Offset pos;
+  double scale;
+  double rotation;
+  final List<Keyframe> keys = [];
+
+  Layer(this.file,
+      {required this.pos,
+      required this.width,
+      this.scale = 1,
+      this.rotation = 0});
+
+  Xform at(double t) {
+    if (keys.isEmpty) return Xform(pos, scale, rotation);
+    if (t <= keys.first.time) return keys.first.x;
+    if (t >= keys.last.time) return keys.last.x;
+    for (var i = 0; i < keys.length - 1; i++) {
+      final a = keys[i];
+      final b = keys[i + 1];
+      if (t >= a.time && t <= b.time) {
+        final span = b.time - a.time;
+        final u = span <= 0
+            ? 1.0
+            : Curves.easeInOut
+                .transform(((t - a.time) / span).clamp(0.0, 1.0).toDouble());
+        return Xform(
+          Offset.lerp(a.x.pos, b.x.pos, u)!,
+          a.x.scale + (b.x.scale - a.x.scale) * u,
+          a.x.rotation + (b.x.rotation - a.x.rotation) * u,
+        );
+      }
+    }
+    return keys.last.x;
+  }
+
+  void setKey(double t, Xform x) {
+    final i = keys.indexWhere((k) => (k.time - t).abs() < 0.05);
+    if (i >= 0) {
+      keys[i] = Keyframe(keys[i].time, x);
+    } else {
+      keys.add(Keyframe(t, x));
+      keys.sort((a, b) => a.time.compareTo(b.time));
+    }
+  }
+}
