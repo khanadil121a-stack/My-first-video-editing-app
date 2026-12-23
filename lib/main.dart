@@ -663,4 +663,8 @@ class _ScenePageState extends State<ScenePage>
                     label: const Text('Background'),
                     onPressed: _pickBackground,
                   ),
-           
+                           ActionChip(
+                    avatar: const Icon(Icons.image, size: 18),
+                    label: const Text('Background'),
+                    onPressed: _pickBackground,
+                  ),  
