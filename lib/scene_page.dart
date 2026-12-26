@@ -2,6 +2,9 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'camera.dart';
+import 'canvas_view.dart';
+import 'controls.dart';
 import 'models.dart';
 import 'motions.dart';
 import 'timeline.dart';
@@ -18,7 +21,12 @@ class _ScenePageState extends State<ScenePage>
   final _picker = ImagePicker();
   late Ratio _ratio = widget.initialRatio;
   late final AnimationController _ctrl;
+  final SceneCamera _cam = SceneCamera();
+  final Set<String> _effects = <String>{};
   File? _bg;
+  double _bgScale = 1;
+  Offset _bgOffset = Offset.zero;
+  bool _bgSel = false;
   final List<Layer> _layers = [];
   Layer? _selected;
   Size _canvas = const Size(300, 500);
@@ -28,8 +36,7 @@ class _ScenePageState extends State<ScenePage>
   Offset _startFocal = Offset.zero;
   double _baseScale = 1;
   double _baseRot = 0;
-
-  static const _durations = [5.0, 10.0, 20.0, 30.0];
+  double _gestZoom = 1;
 
   @override
   void initState() {
@@ -54,14 +61,20 @@ class _ScenePageState extends State<ScenePage>
   Future<void> _pickBackground() async {
     final f = await _picker.pickImage(source: ImageSource.gallery);
     if (f == null) return;
-    setState(() => _bg = File(f.path));
+    setState(() {
+      _bg = File(f.path);
+      _bgScale = 1;
+      _bgOffset = Offset.zero;
+      _bgSel = true;
+      _selected = null;
+    });
   }
 
   Future<void> _addCharacter() async {
     final f = await _picker.pickImage(source: ImageSource.gallery);
     if (f == null) return;
     final w = math.min(_canvas.width, _canvas.height) * 0.4;
-    final layer = Layer(
+    final layer = Layer.image(
       File(f.path),
       width: w,
       pos: Offset(_canvas.width / 2 - w / 2, _canvas.height / 2 - w / 2),
@@ -69,6 +82,135 @@ class _ScenePageState extends State<ScenePage>
     setState(() {
       _layers.add(layer);
       _selected = layer;
+      _bgSel = false;
+    });
+  }
+
+  Future<String?> _askText(String initial) {
+    final c = TextEditingController(text: initial);
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Enter text'),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          minLines: 1,
+          maxLines: 3,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, c.text),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _addText(LayerKind kind) async {
+    final s = await _askText(kind == LayerKind.bubble ? 'Hello!' : 'Your text');
+    if (s == null || s.trim().isEmpty || !mounted) return;
+    final w = math.min(_canvas.width, _canvas.height) * 0.6;
+    final layer = Layer.text(
+      s.trim(),
+      kind: kind,
+      width: w,
+      pos: Offset(_canvas.width / 2 - w / 2, _canvas.height / 2 - 30),
+    );
+    setState(() {
+      _layers.add(layer);
+      _selected = layer;
+      _bgSel = false;
+    });
+  }
+
+  Future<void> _editText(Layer l) async {
+    final s = await _askText(l.text);
+    if (s == null || s.trim().isEmpty || !mounted) return;
+    setState(() => l.text = s.trim());
+  }
+
+  void _onAdd(AddItem a) {
+    switch (a) {
+      case AddItem.background:
+        _pickBackground();
+        break;
+      case AddItem.character:
+        _addCharacter();
+        break;
+      case AddItem.text:
+        _addText(LayerKind.text);
+        break;
+      case AddItem.bubble:
+        _addText(LayerKind.bubble);
+        break;
+    }
+  }
+
+  void _moveOrder(bool front) {
+    final l = _selected;
+    if (l == null) return;
+    final i = _layers.indexOf(l);
+    if (i < 0) return;
+    setState(() {
+      if (front && i < _layers.length - 1) {
+        _layers.removeAt(i);
+        _layers.insert(i + 1, l);
+      } else if (!front && i > 0) {
+        _layers.removeAt(i);
+        _layers.insert(i - 1, l);
+      }
+    });
+  }
+
+  void _onEdit(EditItem e) {
+    final l = _selected;
+    if (l == null) return;
+    switch (e) {
+      case EditItem.flip:
+        setState(() => l.flipped = !l.flipped);
+        break;
+      case EditItem.copy:
+        final c = l.copyAt(l.at(_t), const Offset(24, 24));
+        setState(() {
+          _layers.add(c);
+          _selected = c;
+        });
+        break;
+      case EditItem.front:
+        _moveOrder(true);
+        break;
+      case EditItem.back:
+        _moveOrder(false);
+        break;
+      case EditItem.editText:
+        _editText(l);
+        break;
+    }
+  }
+
+  void _selectLayer(Layer l) {
+    setState(() {
+      _selected = l;
+      _bgSel = false;
+    });
+  }
+
+  void _onCanvasTap() {
+    setState(() {
+      if (_bgSel) {
+        _bgSel = false;
+      } else if (_bg != null) {
+        _selected = null;
+        _bgSel = true;
+      } else {
+        _selected = null;
+      }
     });
   }
 
@@ -78,6 +220,12 @@ class _ScenePageState extends State<ScenePage>
     setState(() {
       _layers.remove(s);
       _selected = null;
+    });
+  }
+
+  void _toggleEffect(String n) {
+    setState(() {
+      if (!_effects.remove(n)) _effects.add(n);
     });
   }
 
@@ -160,182 +308,107 @@ class _ScenePageState extends State<ScenePage>
     _ctrl.forward();
   }
 
-  void _onScaleStart(Layer l, ScaleStartDetails d) {
+  void _applyCamera(String name) {
+    if (name == 'Reset camera') {
+      setState(() => _cam.clear());
+      return;
+    }
     _ctrl.stop();
-    final x = l.at(_t);
-    _basePos = x.pos;
-    _baseScale = x.scale;
-    _baseRot = x.rotation;
-    _startFocal = d.focalPoint;
-    setState(() => _selected = l);
-  }
-
-  void _onScaleUpdate(Layer l, ScaleUpdateDetails d) {
+    final dur = cameraDurations[name] ?? 1.5;
+    final start = math.max(0.0, math.min(_t, _duration - dur));
+    final ks = buildCameraMove(name, start, _cam.at(start));
     setState(() {
-      l.pos = _basePos + (d.focalPoint - _startFocal);
-      l.scale = (_baseScale * d.scale).clamp(0.2, 5.0).toDouble();
-      l.rotation = _baseRot + d.rotation;
-      if (l.keys.isNotEmpty) {
-        l.setKey(_t, Xform(l.pos, l.scale, l.rotation));
-      }
+      _cam.keys.removeWhere(
+          (x) => x.time >= start - 0.001 && x.time <= start + dur + 0.001);
+      _cam.keys.addAll(ks);
+      _cam.keys.sort((a, b) => a.time.compareTo(b.time));
     });
+    _ctrl.value = start / _duration;
+    _ctrl.forward();
   }
 
-  Widget _buildLayer(Layer l) {
-    final isSelected = identical(l, _selected);
-    final x = l.at(_t);
-    return Positioned(
-      left: x.pos.dx,
-      top: x.pos.dy,
-      child: GestureDetector(
-        onTap: () => setState(() => _selected = l),
-        onScaleStart: (d) => _onScaleStart(l, d),
-        onScaleUpdate: (d) => _onScaleUpdate(l, d),
-        child: Transform.rotate(
-          angle: x.rotation,
-          child: Transform.scale(
-            scale: x.scale,
-            child: Container(
-              width: l.width,
-              decoration: BoxDecoration(
-                border: Border.all(
-                  color: isSelected ? Colors.amber : Colors.transparent,
-                  width: 2,
-                ),
-              ),
-              child: Image.file(l.file, fit: BoxFit.contain),
+  void _commit(Layer l, Xform nx) {
+    if (l.keys.isEmpty) {
+      l.pos = nx.pos;
+      l.scale = nx.scale;
+      l.rotation = nx.rotation;
+    } else {
+      l.setKey(_t, nx);
+    }
+  }
+
+  Offset _clampBg(Offset o) {
+    final mx = (_bgScale - 1) * _canvas.width / 2;
+    final my = (_bgScale - 1) * _canvas.height / 2;
+    return Offset(
+      o.dx.clamp(-mx, mx).toDouble(),
+      o.dy.clamp(-my, my).toDouble(),
+    );
+  }
+
+  void _onCanvasScaleStart(ScaleStartDetails d) {
+    _ctrl.stop();
+    _startFocal = d.focalPoint;
+    _gestZoom = _cam.at(_t).zoom;
+    final l = _selected;
+    if (l != null) {
+      final x = l.at(_t);
+      _basePos = x.pos;
+      _baseScale = x.scale;
+      _baseRot = x.rotation;
+    } else if (_bgSel) {
+      _basePos = _bgOffset;
+      _baseScale = _bgScale;
+    }
+  }
+
+  void _onCanvasScaleUpdate(ScaleUpdateDetails d) {
+    final z = _gestZoom <= 0 ? 1.0 : _gestZoom;
+    final delta = (d.focalPoint - _startFocal) / z;
+    final l = _selected;
+    if (l != null) {
+      setState(() => _commit(
+            l,
+            Xform(
+              _basePos + delta,
+              (_baseScale * d.scale).clamp(0.2, 5.0).toDouble(),
+              _baseRot + d.rotation,
             ),
-          ),
-        ),
-      ),
-    );
+          ));
+    } else if (_bgSel) {
+      setState(() {
+        _bgScale = (_baseScale * d.scale).clamp(1.0, 5.0).toDouble();
+        _bgOffset = _clampBg(_basePos + delta);
+      });
+    }
   }
 
-  Widget _canvasView() {
-    return Padding(
-      padding: const EdgeInsets.all(8),
-      child: Center(
-        child: AspectRatio(
-          aspectRatio: _ratio.value,
-          child: LayoutBuilder(
-            builder: (context, c) {
-              _canvas = Size(c.maxWidth, c.maxHeight);
-              return ClipRect(
-                child: GestureDetector(
-                  onTap: () => setState(() => _selected = null),
-                  child: Stack(
-                    children: [
-                      Positioned.fill(
-                        child: _bg == null
-                            ? Container(
-                                color: Colors.grey.shade900,
-                                alignment: Alignment.center,
-                                child: const Text(
-                                  'Tap "Background" to choose an image',
-                                  textAlign: TextAlign.center,
-                                ),
-                              )
-                            : Image.file(_bg!, fit: BoxFit.cover),
-                      ),
-                      ..._layers.map(_buildLayer),
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-      ),
-    );
+  double get _sliderValue {
+    final l = _selected;
+    if (l != null) return l.at(_t).scale;
+    if (_bgSel) return _bgScale;
+    return 1.0;
   }
 
-  Widget _playRow() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
-      child: Row(
-        children: [
-          IconButton.filled(
-            onPressed: _togglePlay,
-            icon: Icon(_ctrl.isAnimating ? Icons.pause : Icons.play_arrow),
-          ),
-          const SizedBox(width: 12),
-          Text('${_t.toStringAsFixed(1)}s / ${_duration.toStringAsFixed(0)}s'),
-          const Spacer(),
-          PopupMenuButton<double>(
-            icon: const Icon(Icons.timer),
-            tooltip: 'Scene length',
-            onSelected: _setDuration,
-            itemBuilder: (_) => [
-              for (final d in _durations)
-                PopupMenuItem<double>(
-                  value: d,
-                  child: Text('${d.toStringAsFixed(0)} seconds'),
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _toolRow() {
-    final sel = _selected;
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      child: Row(
-        children: [
-          ActionChip(
-            avatar: const Icon(Icons.image, size: 18),
-            label: const Text('Background'),
-            onPressed: _pickBackground,
-          ),
-          const SizedBox(width: 8),
-          ActionChip(
-            avatar: const Icon(Icons.person_add, size: 18),
-            label: const Text('Character'),
-            onPressed: _addCharacter,
-          ),
-          const SizedBox(width: 8),
-          ActionChip(
-            avatar: const Icon(Icons.add_circle_outline, size: 18),
-            label: const Text('Add key'),
-            onPressed: sel == null ? null : _addKey,
-          ),
-          const SizedBox(width: 8),
-          ActionChip(
-            avatar: const Icon(Icons.remove_circle_outline, size: 18),
-            label: const Text('Remove key'),
-            onPressed:
-                (sel == null || _nearestKey(sel) < 0) ? null : _removeKey,
-          ),
-          const SizedBox(width: 8),
-          PopupMenuButton<String>(
-            enabled: sel != null,
-            tooltip: 'Motion',
-            onSelected: _applyMotion,
-            itemBuilder: (_) => [
-              for (final m in motionNames)
-                PopupMenuItem<String>(value: m, child: Text(m)),
-            ],
-            child: const Chip(
-              avatar: Icon(Icons.animation, size: 18),
-              label: Text('Motion'),
-            ),
-          ),
-          const SizedBox(width: 8),
-          ActionChip(
-            avatar: const Icon(Icons.delete, size: 18),
-            label: const Text('Delete'),
-            onPressed: sel == null ? null : _deleteSelected,
-          ),
-        ],
-      ),
-    );
+  void _onSlider(double v) {
+    final l = _selected;
+    if (l != null) {
+      final x = l.at(_t);
+      setState(() => _commit(l, Xform(x.pos, v, x.rotation)));
+    } else if (_bgSel) {
+      setState(() {
+        _bgScale = v;
+        _bgOffset = _clampBg(_bgOffset);
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final sel = _selected;
+    final isBg = sel == null && _bgSel;
+    final label = sel != null ? 'Size' : (isBg ? 'BG zoom' : 'Select item');
+    final info = sel == null ? '' : '  •  ${sel.keys.length} keys';
     return Scaffold(
       appBar: AppBar(
         title: Text('Scene  •  ${_ratio.label}'),
@@ -363,18 +436,66 @@ class _ScenePageState extends State<ScenePage>
       body: SafeArea(
         child: Column(
           children: [
-            Expanded(child: _canvasView()),
+            Expanded(
+              child: SceneCanvas(
+                aspect: _ratio.value,
+                bg: _bg,
+                bgScale: _bgScale,
+                bgOffset: _bgOffset,
+                bgSelected: _bgSel,
+                layers: _layers,
+                selected: _selected,
+                time: _t,
+                cam: _cam.at(_t),
+                effects: _effects,
+                onSize: (s) => _canvas = s,
+                onTap: _onCanvasTap,
+                onLayerTap: _selectLayer,
+                onScaleStart: _onCanvasScaleStart,
+                onScaleUpdate: _onCanvasScaleUpdate,
+              ),
+            ),
+            SizeRow(
+              label: label,
+              value: _sliderValue,
+              min: isBg ? 1.0 : 0.2,
+              max: 5.0,
+              enabled: sel != null || isBg,
+              onChanged: _onSlider,
+            ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: TimelineBar(
                 duration: _duration,
                 time: _t,
+                layers: _layers,
                 selected: _selected,
+                cam: _cam,
                 onSeek: _seek,
               ),
             ),
-            _playRow(),
-            _toolRow(),
+            PlayRow(
+              playing: _ctrl.isAnimating,
+              time: _t,
+              duration: _duration,
+              info: info,
+              onToggle: _togglePlay,
+              onLength: _setDuration,
+            ),
+            ToolRow(
+              hasLayer: sel != null,
+              hasText: sel != null && sel.kind != LayerKind.image,
+              canRemoveKey: sel != null && _nearestKey(sel) >= 0,
+              effects: _effects,
+              onAdd: _onAdd,
+              onEdit: _onEdit,
+              onAddKey: _addKey,
+              onRemoveKey: _removeKey,
+              onDelete: _deleteSelected,
+              onMotion: _applyMotion,
+              onCamera: _applyCamera,
+              onEffect: _toggleEffect,
+            ),
           ],
         ),
       ),
