@@ -30,19 +30,56 @@ class Keyframe {
   const Keyframe(this.time, this.x);
 }
 
+enum LayerKind { image, text, bubble }
+
 class Layer {
-  final File file;
+  final LayerKind kind;
+  final File? file;
+  String text;
   final double width;
   Offset pos;
   double scale;
   double rotation;
+  bool flipped;
   final List<Keyframe> keys = [];
 
-  Layer(this.file,
+  Layer.image(File f,
       {required this.pos,
       required this.width,
       this.scale = 1,
-      this.rotation = 0});
+      this.rotation = 0,
+      this.flipped = false})
+      : kind = LayerKind.image,
+        file = f,
+        text = '';
+
+  Layer.text(String t,
+      {required this.kind,
+      required this.pos,
+      required this.width,
+      this.scale = 1,
+      this.rotation = 0,
+      this.flipped = false})
+      : file = null,
+        text = t;
+
+  Layer copyAt(Xform x, Offset shift) {
+    if (kind == LayerKind.image) {
+      return Layer.image(file!,
+          pos: x.pos + shift,
+          width: width,
+          scale: x.scale,
+          rotation: x.rotation,
+          flipped: flipped);
+    }
+    return Layer.text(text,
+        kind: kind,
+        pos: x.pos + shift,
+        width: width,
+        scale: x.scale,
+        rotation: x.rotation,
+        flipped: flipped);
+  }
 
   Xform at(double t) {
     if (keys.isEmpty) return Xform(pos, scale, rotation);
