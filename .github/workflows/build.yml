@@ -23,6 +23,7 @@ jobs:
           flutter create --project-name my_video_editor --org com.myeditor .
           cp -r /tmp/src/lib/. lib/
           cp /tmp/src/pubspec.yaml pubspec.yaml
+          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/' android/app/build.gradle.kts || true
           flutter pub get
           flutter build apk --release
       - uses: actions/upload-artifact@v4
