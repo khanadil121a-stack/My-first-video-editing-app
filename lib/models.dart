@@ -34,7 +34,7 @@ enum LayerKind { image, text, bubble }
 
 class Layer {
   final LayerKind kind;
-  final File? file;
+  File? file;
   String text;
   final double width;
   Offset pos;
