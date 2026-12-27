@@ -7,6 +7,7 @@ import 'audio.dart';
 import 'camera.dart';
 import 'canvas_view.dart';
 import 'controls.dart';
+import 'exporter.dart';
 import 'models.dart';
 import 'motions.dart';
 import 'project_store.dart';
@@ -29,6 +30,7 @@ class ScenePage extends StatefulWidget {
 class _ScenePageState extends State<ScenePage>
     with SingleTickerProviderStateMixin {
   final _picker = ImagePicker();
+  final GlobalKey _canvasKey = GlobalKey();
   late Ratio _ratio = widget.initialRatio;
   late final AnimationController _ctrl;
   final SceneCamera _cam = SceneCamera();
@@ -207,6 +209,89 @@ class _ScenePageState extends State<ScenePage>
         SnackBar(content: Text('Could not save: $e')),
       );
     }
+  }
+
+  Future<void> _seekForExport(double t) async {
+    _t = t.clamp(0.0, _duration).toDouble();
+    _ctrl.value = _t / _duration;
+    setState(() {});
+    await WidgetsBinding.instance.endOfFrame;
+  }
+
+  Future<void> _export() async {
+    _halt();
+    final secs = _duration.toStringAsFixed(0);
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Export video'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Scene length: ${secs}s\nQuality: 720p, 24 frames per second.'),
+            const SizedBox(height: 8),
+            const Text(
+              'Roughly 1 minute of export time for every 10 seconds of video (depends on your phone).',
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Keep the screen ON and stay in the app until it finishes. Do not lock the phone, press Home or switch apps.',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+            if (_audio.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              const Text(
+                'Note: audio is not included in the exported video yet. It will be added in the next update.',
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Start export'),
+          ),
+        ],
+      ),
+    );
+    if (go != true || !mounted) return;
+
+    final oldSel = _selected;
+    final oldBg = _bgSel;
+    final oldT = _t;
+    setState(() {
+      _selected = null;
+      _bgSel = false;
+    });
+
+    final p = ExportProgress();
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => ExportDialog(progress: p),
+    );
+    await WidgetsBinding.instance.endOfFrame;
+    await WidgetsBinding.instance.endOfFrame;
+
+    await exportScene(
+      boundaryKey: _canvasKey,
+      duration: _duration,
+      seekTo: _seekForExport,
+      p: p,
+    );
+
+    if (!mounted) return;
+    _t = oldT;
+    _ctrl.value = oldT / _duration;
+    setState(() {
+      _selected = oldSel;
+      _bgSel = oldBg;
+    });
   }
 
   Future<String?> _askText(String initial, {String title = 'Enter text'}) {
@@ -540,6 +625,11 @@ class _ScenePageState extends State<ScenePage>
         ),
         actions: [
           IconButton(
+            icon: const Icon(Icons.movie_creation_outlined),
+            tooltip: 'Export video',
+            onPressed: _export,
+          ),
+          IconButton(
             icon: const Icon(Icons.save),
             tooltip: 'Save',
             onPressed: _save,
@@ -574,6 +664,7 @@ class _ScenePageState extends State<ScenePage>
           children: [
             Expanded(
               child: SceneCanvas(
+                captureKey: _canvasKey,
                 aspect: _ratio.value,
                 bg: _bg,
                 bgScale: _bgScale,
