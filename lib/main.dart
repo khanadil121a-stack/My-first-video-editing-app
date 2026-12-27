@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'models.dart';
+import 'project_store.dart';
 import 'scene_page.dart';
 
 void main() => runApp(const SceneApp());
@@ -21,12 +22,95 @@ class SceneApp extends StatelessWidget {
       );
 }
 
-class HomePage extends StatelessWidget {
+class HomePage extends StatefulWidget {
   const HomePage({super.key});
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
 
-  void _open(BuildContext context, Ratio r) {
-    Navigator.of(context).push(
+class _HomePageState extends State<HomePage> {
+  List<ProjectInfo> _projects = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    try {
+      final p = await listProjects();
+      if (mounted) setState(() => _projects = p);
+    } catch (_) {}
+  }
+
+  Future<void> _open(Ratio r) async {
+    await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => ScenePage(initialRatio: r)),
+    );
+    _refresh();
+  }
+
+  Future<void> _openProject(ProjectInfo p) async {
+    final data = await loadProject(p.name);
+    if (!mounted) return;
+    if (data == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not open this scene')),
+      );
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ScenePage(
+          initialRatio: ratios[data.ratioIndex],
+          projectName: p.name,
+          data: data,
+        ),
+      ),
+    );
+    _refresh();
+  }
+
+  Future<void> _delete(ProjectInfo p) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete "${p.name}"?'),
+        content: const Text('This cannot be undone.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await deleteProject(p.name);
+    _refresh();
+  }
+
+  String _fmt(DateTime d) => '${d.day}/${d.month}/${d.year}';
+
+  Widget _projectTile(ProjectInfo p) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ListTile(
+        leading: const Icon(Icons.movie_outlined),
+        title: Text(p.name),
+        subtitle: Text('Saved ${_fmt(p.modified)}'),
+        trailing: IconButton(
+          icon: const Icon(Icons.delete_outline),
+          tooltip: 'Delete',
+          onPressed: () => _delete(p),
+        ),
+        onTap: () => _openProject(p),
+      ),
     );
   }
 
@@ -67,6 +151,15 @@ class HomePage extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 24),
+            if (_projects.isNotEmpty) ...[
+              const Text(
+                'My scenes',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 8),
+              for (final p in _projects) _projectTile(p),
+              const SizedBox(height: 16),
+            ],
             const Text(
               'Create a new scene',
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
@@ -86,12 +179,12 @@ class HomePage extends StatelessWidget {
               childAspectRatio: 0.95,
               children: [
                 for (final r in ratios)
-                  _RatioCard(ratio: r, onTap: () => _open(context, r)),
+                  _RatioCard(ratio: r, onTap: () => _open(r)),
               ],
             ),
             const SizedBox(height: 24),
             Text(
-              'Coming soon: camera moves, sound and export.',
+              'Coming soon: export to MP4.',
               textAlign: TextAlign.center,
               style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12),
             ),
