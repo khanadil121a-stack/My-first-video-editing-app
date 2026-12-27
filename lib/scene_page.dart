@@ -1,17 +1,27 @@
 import 'dart:io';
 import 'dart:math' as math;
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'audio.dart';
 import 'camera.dart';
 import 'canvas_view.dart';
 import 'controls.dart';
 import 'models.dart';
 import 'motions.dart';
+import 'project_store.dart';
 import 'timeline.dart';
 
 class ScenePage extends StatefulWidget {
   final Ratio initialRatio;
-  const ScenePage({super.key, required this.initialRatio});
+  final String? projectName;
+  final SceneData? data;
+  const ScenePage({
+    super.key,
+    required this.initialRatio,
+    this.projectName,
+    this.data,
+  });
   @override
   State<ScenePage> createState() => _ScenePageState();
 }
@@ -23,6 +33,8 @@ class _ScenePageState extends State<ScenePage>
   late final AnimationController _ctrl;
   final SceneCamera _cam = SceneCamera();
   final Set<String> _effects = <String>{};
+  final List<AudioClip> _audio = [];
+  String? _projectName;
   File? _bg;
   double _bgScale = 1;
   Offset _bgOffset = Offset.zero;
@@ -41,13 +53,28 @@ class _ScenePageState extends State<ScenePage>
   @override
   void initState() {
     super.initState();
+    _projectName = widget.projectName;
+    final d = widget.data;
+    if (d != null) {
+      _duration = d.duration;
+      _bg = d.bg;
+      _bgScale = d.bgScale;
+      _bgOffset = d.bgOffset;
+      _layers.addAll(d.layers);
+      _cam.keys.addAll(d.cam.keys);
+      _effects.addAll(d.effects);
+      _audio.addAll(d.audio);
+    }
     _ctrl = AnimationController(
-        vsync: this, duration: const Duration(seconds: 10))
+        vsync: this,
+        duration: Duration(milliseconds: (_duration * 1000).round()))
       ..addListener(() {
         if (!mounted) return;
         setState(() => _t = _ctrl.value * _duration);
+        _syncAudio();
       })
-      ..addStatusListener((_) {
+      ..addStatusListener((s) {
+        if (s == AnimationStatus.completed) _stopAudio();
         if (mounted) setState(() {});
       });
   }
@@ -55,7 +82,35 @@ class _ScenePageState extends State<ScenePage>
   @override
   void dispose() {
     _ctrl.dispose();
+    for (final c in _audio) {
+      c.dispose();
+    }
     super.dispose();
+  }
+
+  void _syncAudio() {
+    if (!_ctrl.isAnimating) return;
+    for (final c in _audio) {
+      if (!c.playing && _t >= c.start) {
+        c.playFrom(_t);
+      }
+    }
+  }
+
+  void _stopAudio() {
+    for (final c in _audio) {
+      c.stop();
+    }
+  }
+
+  void _halt() {
+    _ctrl.stop();
+    _stopAudio();
+  }
+
+  void _play() {
+    _stopAudio();
+    _ctrl.forward();
   }
 
   Future<void> _pickBackground() async {
@@ -86,12 +141,80 @@ class _ScenePageState extends State<ScenePage>
     });
   }
 
-  Future<String?> _askText(String initial) {
+  Future<void> _addAudio() async {
+    final group = XTypeGroup(
+      label: 'Audio',
+      extensions: ['mp3', 'wav', 'm4a', 'aac', 'ogg'],
+      mimeTypes: ['audio/*'],
+    );
+    final f = await openFile(acceptedTypeGroups: [group]);
+    if (f == null || !mounted) return;
+    setState(() => _audio.add(AudioClip(File(f.path), f.name, start: _t)));
+  }
+
+  void _openAudio() {
+    _halt();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => AudioSheet(
+        clips: _audio,
+        playhead: _t,
+        onAdd: _addAudio,
+        onChanged: () => setState(() {}),
+        onRemove: (c) {
+          setState(() => _audio.remove(c));
+          c.dispose();
+        },
+      ),
+    );
+  }
+
+  Future<void> _save() async {
+    final String name;
+    if (_projectName != null) {
+      name = _projectName!;
+    } else {
+      final s = await _askText('My scene', title: 'Scene name');
+      if (s == null || s.trim().isEmpty || !mounted) return;
+      name = safeName(s);
+    }
+    _halt();
+    final data = SceneData(
+      ratioIndex: ratios.indexOf(_ratio),
+      duration: _duration,
+      effects: _effects.toList(),
+      bg: _bg,
+      bgScale: _bgScale,
+      bgOffset: _bgOffset,
+      layers: _layers,
+      cam: _cam,
+      audio: _audio,
+    );
+    try {
+      await saveProject(name, data);
+      if (!mounted) return;
+      setState(() {
+        _projectName = name;
+        _bg = data.bg;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Saved "$name"')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not save: $e')),
+      );
+    }
+  }
+
+  Future<String?> _askText(String initial, {String title = 'Enter text'}) {
     final c = TextEditingController(text: initial);
     return showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Enter text'),
+        title: Text(title),
         content: TextField(
           controller: c,
           autofocus: true,
@@ -230,7 +353,7 @@ class _ScenePageState extends State<ScenePage>
   }
 
   void _seek(double s) {
-    _ctrl.stop();
+    _halt();
     _t = s.clamp(0.0, _duration).toDouble();
     _ctrl.value = _t / _duration;
     setState(() {});
@@ -238,16 +361,16 @@ class _ScenePageState extends State<ScenePage>
 
   void _togglePlay() {
     if (_ctrl.isAnimating) {
-      _ctrl.stop();
+      _halt();
       setState(() {});
       return;
     }
     if (_ctrl.value >= 1) _ctrl.value = 0;
-    _ctrl.forward();
+    _play();
   }
 
   void _setDuration(double sec) {
-    _ctrl.stop();
+    _halt();
     _duration = sec;
     _ctrl.duration = Duration(milliseconds: (sec * 1000).round());
     _t = math.min(_t, sec);
@@ -271,7 +394,7 @@ class _ScenePageState extends State<ScenePage>
   void _addKey() {
     final l = _selected;
     if (l == null) return;
-    _ctrl.stop();
+    _halt();
     setState(() => l.setKey(_t, l.at(_t)));
   }
 
@@ -294,7 +417,7 @@ class _ScenePageState extends State<ScenePage>
   void _applyMotion(String name) {
     final l = _selected;
     if (l == null) return;
-    _ctrl.stop();
+    _halt();
     final dur = motionDurations[name] ?? 1.0;
     final start = math.max(0.0, math.min(_t, _duration - dur));
     final ks = buildMotion(name, start, l.at(start));
@@ -305,7 +428,7 @@ class _ScenePageState extends State<ScenePage>
       l.keys.sort((a, b) => a.time.compareTo(b.time));
     });
     _ctrl.value = start / _duration;
-    _ctrl.forward();
+    _play();
   }
 
   void _applyCamera(String name) {
@@ -313,7 +436,7 @@ class _ScenePageState extends State<ScenePage>
       setState(() => _cam.clear());
       return;
     }
-    _ctrl.stop();
+    _halt();
     final dur = cameraDurations[name] ?? 1.5;
     final start = math.max(0.0, math.min(_t, _duration - dur));
     final ks = buildCameraMove(name, start, _cam.at(start));
@@ -324,7 +447,7 @@ class _ScenePageState extends State<ScenePage>
       _cam.keys.sort((a, b) => a.time.compareTo(b.time));
     });
     _ctrl.value = start / _duration;
-    _ctrl.forward();
+    _play();
   }
 
   void _commit(Layer l, Xform nx) {
@@ -347,7 +470,7 @@ class _ScenePageState extends State<ScenePage>
   }
 
   void _onCanvasScaleStart(ScaleStartDetails d) {
-    _ctrl.stop();
+    _halt();
     _startFocal = d.focalPoint;
     _gestZoom = _cam.at(_t).zoom;
     final l = _selected;
@@ -411,8 +534,21 @@ class _ScenePageState extends State<ScenePage>
     final info = sel == null ? '' : '  •  ${sel.keys.length} keys';
     return Scaffold(
       appBar: AppBar(
-        title: Text('Scene  •  ${_ratio.label}'),
+        title: Text(
+          '${_projectName ?? 'New scene'}  •  ${_ratio.label}',
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.save),
+            tooltip: 'Save',
+            onPressed: _save,
+          ),
+          IconButton(
+            icon: const Icon(Icons.library_music),
+            tooltip: 'Audio',
+            onPressed: _openAudio,
+          ),
           PopupMenuButton<Ratio>(
             icon: const Icon(Icons.aspect_ratio),
             tooltip: 'Change format',
@@ -471,6 +607,7 @@ class _ScenePageState extends State<ScenePage>
                 layers: _layers,
                 selected: _selected,
                 cam: _cam,
+                audioStarts: [for (final c in _audio) c.start],
                 onSeek: _seek,
               ),
             ),
