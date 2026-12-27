@@ -15,6 +15,7 @@ class SceneCanvas extends StatelessWidget {
   final double time;
   final CamState cam;
   final Set<String> effects;
+  final GlobalKey? captureKey;
   final ValueChanged<Size> onSize;
   final VoidCallback onTap;
   final ValueChanged<Layer> onLayerTap;
@@ -38,6 +39,7 @@ class SceneCanvas extends StatelessWidget {
     required this.onLayerTap,
     required this.onScaleStart,
     required this.onScaleUpdate,
+    this.captureKey,
   });
 
   Widget _background() {
@@ -148,43 +150,46 @@ class SceneCanvas extends StatelessWidget {
               onSize(size);
               final dx = cam.pan.dx * size.width;
               final dy = cam.pan.dy * size.height;
-              return ClipRect(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: onTap,
-                  onScaleStart: onScaleStart,
-                  onScaleUpdate: onScaleUpdate,
-                  child: Stack(
-                    children: [
-                      Positioned.fill(
-                        child: Transform(
-                          alignment: Alignment.center,
-                          transform: Matrix4.identity()
-                            ..translate(dx, dy)
-                            ..scale(cam.zoom, cam.zoom, 1.0),
-                          child: Stack(
-                            children: [
-                              Positioned.fill(child: _background()),
-                              ...layers.map(_layer),
-                            ],
-                          ),
-                        ),
-                      ),
-                      Positioned.fill(
-                        child: EffectsOverlay(active: effects, time: time),
-                      ),
-                      if (bgSelected)
+              return RepaintBoundary(
+                key: captureKey,
+                child: ClipRect(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onTap,
+                    onScaleStart: onScaleStart,
+                    onScaleUpdate: onScaleUpdate,
+                    child: Stack(
+                      children: [
                         Positioned.fill(
-                          child: IgnorePointer(
-                            child: Container(
-                              decoration: BoxDecoration(
-                                border: Border.all(
-                                    color: Colors.amber, width: 3),
-                              ),
+                          child: Transform(
+                            alignment: Alignment.center,
+                            transform: Matrix4.identity()
+                              ..translate(dx, dy)
+                              ..scale(cam.zoom, cam.zoom, 1.0),
+                            child: Stack(
+                              children: [
+                                Positioned.fill(child: _background()),
+                                ...layers.map(_layer),
+                              ],
                             ),
                           ),
                         ),
-                    ],
+                        Positioned.fill(
+                          child: EffectsOverlay(active: effects, time: time),
+                        ),
+                        if (bgSelected)
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  border: Border.all(
+                                      color: Colors.amber, width: 3),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               );
