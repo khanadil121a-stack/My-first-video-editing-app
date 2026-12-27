@@ -9,6 +9,7 @@ class TimelineBar extends StatelessWidget {
   final List<Layer> layers;
   final Layer? selected;
   final SceneCamera cam;
+  final List<double> audioStarts;
   final ValueChanged<double> onSeek;
 
   const TimelineBar({
@@ -18,6 +19,7 @@ class TimelineBar extends StatelessWidget {
     required this.layers,
     required this.selected,
     required this.cam,
+    required this.audioStarts,
     required this.onSeek,
   });
 
@@ -102,7 +104,7 @@ class TimelineBar extends StatelessWidget {
                   right: 12,
                   top: 60,
                   child: Text(
-                    'camera',
+                    'camera • audio',
                     style: TextStyle(fontSize: 9, color: cs.onSurfaceVariant),
                   ),
                 ),
@@ -132,6 +134,9 @@ class TimelineBar extends StatelessWidget {
                     _diamond(xOf(k.time), 40, 18, Colors.amber),
                 for (final k in cam.keys)
                   _diamond(xOf(k.time), 67, 12, Colors.cyanAccent),
+                for (final s in audioStarts)
+                  _diamond(xOf(math.min(s, duration)), 67, 12,
+                      Colors.lightGreenAccent),
                 if (hint != null)
                   Positioned(
                     left: 10,
