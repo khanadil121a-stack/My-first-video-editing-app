@@ -4,6 +4,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'audio.dart';
+import 'bar_action.dart';
 import 'camera.dart';
 import 'canvas_view.dart';
 import 'controls.dart';
@@ -218,48 +219,81 @@ class _ScenePageState extends State<ScenePage>
     await WidgetsBinding.instance.endOfFrame;
   }
 
-  Future<void> _export() async {
-    _halt();
+  Future<ExportPreset?> _askExportPreset() {
+    var choice = 1;
     final secs = _duration.toStringAsFixed(0);
-    final go = await showDialog<bool>(
+    return showDialog<ExportPreset>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Export video'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Scene length: ${secs}s\nQuality: 720p, 24 frames per second.'),
-            const SizedBox(height: 8),
-            const Text(
-              'Roughly 1 minute of export time for every 10 seconds of video (depends on your phone).',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) {
+          final pre = exportPresets[choice];
+          final frames = (_duration * pre.fps).round();
+          return AlertDialog(
+            title: const Text('Export video'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Scene length: ${secs}s'),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Quality',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (var i = 0; i < exportPresets.length; i++)
+                        ChoiceChip(
+                          label: Text(exportPresets[i].name),
+                          selected: i == choice,
+                          onSelected: (_) => setS(() => choice = i),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text('${pre.detail} • $frames frames to render'),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Draft is roughly 3 times faster than Standard. Use Draft to test and Standard for the final video.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  if (_audio.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      '${_audio.length} audio clip(s) will be mixed into the video.',
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Keep the screen ON and stay in the app until it finishes. Do not lock the phone, press Home or switch apps. If you leave the app, the export can stop and the video will not be saved.',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 12),
-            const Text(
-              'Keep the screen ON and stay in the app until it finishes. Do not lock the phone, press Home or switch apps.',
-              style: TextStyle(fontWeight: FontWeight.w600),
-            ),
-            if (_audio.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              const Text(
-                'Note: audio is not included in the exported video yet. It will be added in the next update.',
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, pre),
+                child: const Text('Start export'),
               ),
             ],
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Start export'),
-          ),
-        ],
+          );
+        },
       ),
     );
-    if (go != true || !mounted) return;
+  }
+
+  Future<void> _export() async {
+    _halt();
+    final preset = await _askExportPreset();
+    if (preset == null || !mounted) return;
 
     final oldSel = _selected;
     final oldBg = _bgSel;
@@ -283,6 +317,10 @@ class _ScenePageState extends State<ScenePage>
       duration: _duration,
       seekTo: _seekForExport,
       p: p,
+      preset: preset,
+      audio: [
+        for (final c in _audio) ExportAudio(c.file.path, c.start, c.volume)
+      ],
     );
 
     if (!mounted) return;
@@ -619,28 +657,24 @@ class _ScenePageState extends State<ScenePage>
     final info = sel == null ? '' : '  •  ${sel.keys.length} keys';
     return Scaffold(
       appBar: AppBar(
+        titleSpacing: 8,
         title: Text(
-          '${_projectName ?? 'New scene'}  •  ${_ratio.label}',
+          _projectName ?? 'New scene',
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.movie_creation_outlined),
-            tooltip: 'Export video',
-            onPressed: _export,
+          BarAction(
+            icon: Icons.movie_creation_outlined,
+            label: 'Export',
+            onTap: _export,
           ),
-          IconButton(
-            icon: const Icon(Icons.save),
-            tooltip: 'Save',
-            onPressed: _save,
-          ),
-          IconButton(
-            icon: const Icon(Icons.library_music),
-            tooltip: 'Audio',
-            onPressed: _openAudio,
+          BarAction(icon: Icons.save, label: 'Save', onTap: _save),
+          BarAction(
+            icon: Icons.library_music,
+            label: 'Audio',
+            onTap: _openAudio,
           ),
           PopupMenuButton<Ratio>(
-            icon: const Icon(Icons.aspect_ratio),
             tooltip: 'Change format',
             onSelected: (r) => setState(() => _ratio = r),
             itemBuilder: (_) => [
@@ -656,7 +690,12 @@ class _ScenePageState extends State<ScenePage>
                   ),
                 ),
             ],
+            child: BarActionFace(
+              icon: Icons.aspect_ratio,
+              label: _ratio.label,
+            ),
           ),
+          const SizedBox(width: 4),
         ],
       ),
       body: SafeArea(
@@ -711,22 +750,4 @@ class _ScenePageState extends State<ScenePage>
               onLength: _setDuration,
             ),
             ToolRow(
-              hasLayer: sel != null,
-              hasText: sel != null && sel.kind != LayerKind.image,
-              canRemoveKey: sel != null && _nearestKey(sel) >= 0,
-              effects: _effects,
-              onAdd: _onAdd,
-              onEdit: _onEdit,
-              onAddKey: _addKey,
-              onRemoveKey: _removeKey,
-              onDelete: _deleteSelected,
-              onMotion: _applyMotion,
-              onCamera: _applyCamera,
-              onEffect: _toggleEffect,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
+              hasLaye
