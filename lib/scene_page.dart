@@ -750,7 +750,6 @@ class _ScenePageState extends State<ScenePage>
               onLength: _setDuration,
             ),
             ToolRow(
-              hasLaye
               hasLayer: sel != null,
               hasText: sel != null && sel.kind != LayerKind.image,
               canRemoveKey: sel != null && _nearestKey(sel) >= 0,
