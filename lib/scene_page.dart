@@ -751,3 +751,22 @@ class _ScenePageState extends State<ScenePage>
             ),
             ToolRow(
               hasLaye
+              hasLayer: sel != null,
+              hasText: sel != null && sel.kind != LayerKind.image,
+              canRemoveKey: sel != null && _nearestKey(sel) >= 0,
+              effects: _effects,
+              onAdd: _onAdd,
+              onEdit: _onEdit,
+              onAddKey: _addKey,
+              onRemoveKey: _removeKey,
+              onDelete: _deleteSelected,
+              onMotion: _applyMotion,
+              onCamera: _applyCamera,
+              onEffect: _toggleEffect,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
