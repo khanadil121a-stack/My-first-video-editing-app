@@ -1,5 +1,5 @@
-name: my_video_editor
-description: Scene Studio
+name: animora
+description: Animora - animated scene maker
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -17,5 +17,15 @@ dependencies:
   gal: ^3.0.1
   wakelock_plus: ^1.2.0
 
+dev_dependencies:
+  flutter_launcher_icons: ^0.14.4
+
 flutter:
   uses-material-design: true
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/icon.png"
+  adaptive_icon_background: "#0E0B2E"
+  adaptive_icon_foreground: "assets/icon_foreground.png"
