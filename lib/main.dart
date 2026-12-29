@@ -9,7 +9,7 @@ class SceneApp extends StatelessWidget {
   const SceneApp({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'Scene Studio',
+        title: 'Animora',
         debugShowCheckedModeBanner: false,
         theme: ThemeData(
           useMaterial3: true,
