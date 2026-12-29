@@ -18,17 +18,30 @@ jobs:
           channel: stable
       - name: Build APK
         run: |
+          mkdir -p /tmp/icons
+          FG=$(ls assets/*oreground*.png *oreground*.png 2>/dev/null | head -1)
+          IC=$(ls assets/*.png *.png 2>/dev/null | grep -vi foreground | head -1)
+          echo "Icon files found: main=[$IC] foreground=[$FG]"
+          if [ -n "$IC" ]; then cp "$IC" /tmp/icons/icon.png; fi
+          if [ -n "$FG" ]; then cp "$FG" /tmp/icons/icon_foreground.png; fi
           mkdir /tmp/src
-          cp -r lib assets pubspec.yaml /tmp/src/
+          cp -r lib pubspec.yaml /tmp/src/
           flutter create --project-name animora --org com.animora .
           cp -r /tmp/src/lib/. lib/
-          mkdir -p assets
-          cp -r /tmp/src/assets/. assets/
           cp /tmp/src/pubspec.yaml pubspec.yaml
+          mkdir -p assets
+          cp /tmp/icons/*.png assets/ 2>/dev/null || true
           sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/' android/app/build.gradle.kts || true
           sed -i 's/android:label="[^"]*"/android:label="Animora"/' android/app/src/main/AndroidManifest.xml
           flutter pub get
-          dart run flutter_launcher_icons
+          if [ -f assets/icon.png ] && [ -f assets/icon_foreground.png ]; then
+            dart run flutter_launcher_icons
+          elif [ -f assets/icon.png ]; then
+            printf 'flutter_launcher_icons:\n  android: true\n  ios: false\n  image_path: "assets/icon.png"\n' > icons_simple.yaml
+            dart run flutter_launcher_icons -f icons_simple.yaml
+          else
+            echo "No icon files found, using the default icon"
+          fi
           flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
