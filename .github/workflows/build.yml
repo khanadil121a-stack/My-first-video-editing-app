@@ -19,14 +19,18 @@ jobs:
       - name: Build APK
         run: |
           mkdir /tmp/src
-          cp -r lib pubspec.yaml /tmp/src/
-          flutter create --project-name my_video_editor --org com.myeditor .
+          cp -r lib assets pubspec.yaml /tmp/src/
+          flutter create --project-name animora --org com.animora .
           cp -r /tmp/src/lib/. lib/
+          mkdir -p assets
+          cp -r /tmp/src/assets/. assets/
           cp /tmp/src/pubspec.yaml pubspec.yaml
           sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/' android/app/build.gradle.kts || true
+          sed -i 's/android:label="[^"]*"/android:label="Animora"/' android/app/src/main/AndroidManifest.xml
           flutter pub get
+          dart run flutter_launcher_icons
           flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
-          name: my-video-editor-apk
+          name: animora-apk
           path: build/app/outputs/flutter-apk/app-release.apk
