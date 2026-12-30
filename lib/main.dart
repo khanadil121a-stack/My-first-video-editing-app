@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'character_library.dart';
+import 'character_store.dart';
 import 'models.dart';
 import 'project_store.dart';
 import 'scene_page.dart';
@@ -30,6 +32,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   List<ProjectInfo> _projects = [];
+  int _charCount = 0;
 
   @override
   void initState() {
@@ -40,13 +43,28 @@ class _HomePageState extends State<HomePage> {
   Future<void> _refresh() async {
     try {
       final p = await listProjects();
-      if (mounted) setState(() => _projects = p);
+      final c = await listCharacters();
+      if (mounted) {
+        setState(() {
+          _projects = p;
+          _charCount = c.length;
+        });
+      }
     } catch (_) {}
   }
 
-  Future<void> _open(Ratio r) async {
+  Future<void> _create() async {
     await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => ScenePage(initialRatio: r)),
+      MaterialPageRoute(
+        builder: (_) => ScenePage(initialRatio: ratios[0]),
+      ),
+    );
+    _refresh();
+  }
+
+  Future<void> _openLibrary() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const CharacterLibraryPage()),
     );
     _refresh();
   }
@@ -56,7 +74,7 @@ class _HomePageState extends State<HomePage> {
     if (!mounted) return;
     if (data == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not open this scene')),
+        const SnackBar(content: Text('Could not open this draft')),
       );
       return;
     }
@@ -97,6 +115,61 @@ class _HomePageState extends State<HomePage> {
 
   String _fmt(DateTime d) => '${d.day}/${d.month}/${d.year}';
 
+  Widget _createBox(ColorScheme cs) {
+    return InkWell(
+      onTap: _create,
+      borderRadius: BorderRadius.circular(24),
+      child: Ink(
+        height: 180,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(24),
+          gradient: LinearGradient(
+            colors: [cs.primary, cs.tertiary],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            CircleAvatar(
+              radius: 32,
+              backgroundColor: Colors.white,
+              child: Icon(Icons.add, size: 40, color: cs.primary),
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'Create video',
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.bold,
+                color: Colors.white,
+              ),
+            ),
+            const SizedBox(height: 2),
+            const Text(
+              'Start a new animated scene',
+              style: TextStyle(fontSize: 13, color: Colors.white70),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _libraryCard() {
+    return Card(
+      margin: EdgeInsets.zero,
+      child: ListTile(
+        leading: const Icon(Icons.people_alt_outlined),
+        title: const Text('My characters'),
+        subtitle: Text('$_charCount in your library'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: _openLibrary,
+      ),
+    );
+  }
+
   Widget _projectTile(ProjectInfo p) {
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
@@ -122,126 +195,45 @@ class _HomePageState extends State<HomePage> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(24),
-                gradient: LinearGradient(
-                  colors: [cs.primaryContainer, cs.surfaceContainerHighest],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.movie_creation_outlined,
-                      size: 40, color: cs.primary),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Scene Studio',
-                    style:
-                        TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Build animated scenes with your own characters and backgrounds.',
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24),
-            if (_projects.isNotEmpty) ...[
-              const Text(
-                'My scenes',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 8),
-              for (final p in _projects) _projectTile(p),
-              const SizedBox(height: 16),
-            ],
+            const SizedBox(height: 8),
             const Text(
-              'Create a new scene',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+              'Animora',
+              style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
             ),
-            const SizedBox(height: 4),
-            Text(
-              'Choose a format to start',
-              style: TextStyle(color: cs.onSurfaceVariant),
-            ),
-            const SizedBox(height: 12),
-            GridView.count(
-              crossAxisCount: 2,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: 12,
-              crossAxisSpacing: 12,
-              childAspectRatio: 0.95,
+            const SizedBox(height: 16),
+            _createBox(cs),
+            const SizedBox(height: 14),
+            _libraryCard(),
+            const SizedBox(height: 28),
+            Row(
               children: [
-                for (final r in ratios)
-                  _RatioCard(ratio: r, onTap: () => _open(r)),
+                const Text(
+                  'Drafts',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '(${_projects.length})',
+                  style: TextStyle(color: cs.onSurfaceVariant),
+                ),
               ],
             ),
-            const SizedBox(height: 24),
-            Text(
-              'Coming soon: export to MP4.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _RatioCard extends StatelessWidget {
-  final Ratio ratio;
-  final VoidCallback onTap;
-  const _RatioCard({required this.ratio, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Material(
-      color: cs.surfaceContainerHigh,
-      borderRadius: BorderRadius.circular(20),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Center(
-                  child: SizedBox(
-                    height: 64,
-                    child: AspectRatio(
-                      aspectRatio: ratio.value,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: cs.primaryContainer,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: cs.primary, width: 1.5),
-                        ),
-                      ),
-                    ),
-                  ),
+            const SizedBox(height: 10),
+            if (_projects.isEmpty)
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: cs.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(16),
                 ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                ratio.name,
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              Text(
-                '${ratio.label} • ${ratio.hint}',
-                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
-              ),
-            ],
-          ),
+                child: Text(
+                  'No drafts yet. Your videos are saved here automatically, so you can continue them any time.',
+                  style: TextStyle(color: cs.onSurfaceVariant),
+                ),
+              )
+            else
+              for (final p in _projects) _projectTile(p),
+          ],
         ),
       ),
     );
