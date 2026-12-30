@@ -7,12 +7,14 @@ import 'models.dart';
 class SceneCanvas extends StatelessWidget {
   final double aspect;
   final File? bg;
+  final bool bgActive;
   final double bgScale;
   final Offset bgOffset;
   final bool bgSelected;
   final List<Layer> layers;
   final Layer? selected;
   final double time;
+  final double duration;
   final CamState cam;
   final Set<String> effects;
   final GlobalKey? captureKey;
@@ -26,12 +28,14 @@ class SceneCanvas extends StatelessWidget {
     super.key,
     required this.aspect,
     required this.bg,
+    required this.bgActive,
     required this.bgScale,
     required this.bgOffset,
     required this.bgSelected,
     required this.layers,
     required this.selected,
     required this.time,
+    required this.duration,
     required this.cam,
     required this.effects,
     required this.onSize,
@@ -54,6 +58,7 @@ class SceneCanvas extends StatelessWidget {
         ),
       );
     }
+    if (!bgActive) return Container(color: Colors.grey.shade900);
     return ClipRect(
       child: Transform(
         alignment: Alignment.center,
@@ -169,7 +174,9 @@ class SceneCanvas extends StatelessWidget {
                             child: Stack(
                               children: [
                                 Positioned.fill(child: _background()),
-                                ...layers.map(_layer),
+                                ...layers
+                                    .where((l) => l.visibleAt(time, duration))
+                                    .map(_layer),
                               ],
                             ),
                           ),
