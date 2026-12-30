@@ -27,7 +27,8 @@ class Xform {
 class Keyframe {
   final double time;
   final Xform x;
-  const Keyframe(this.time, this.x);
+  final String? tag;
+  const Keyframe(this.time, this.x, [this.tag]);
 }
 
 enum LayerKind { image, text, bubble }
@@ -41,6 +42,8 @@ class Layer {
   double scale;
   double rotation;
   bool flipped;
+  double start = 0;
+  double? end;
   final List<Keyframe> keys = [];
 
   Layer.image(File f,
@@ -63,22 +66,50 @@ class Layer {
       : file = null,
         text = t;
 
+  double endAt(double sceneDuration) => end ?? sceneDuration;
+
+  bool visibleAt(double t, double sceneDuration) =>
+      t >= start - 0.0001 && t <= endAt(sceneDuration) + 0.0001;
+
+  Layer clone() {
+    final c = kind == LayerKind.image
+        ? Layer.image(file!,
+            pos: pos,
+            width: width,
+            scale: scale,
+            rotation: rotation,
+            flipped: flipped)
+        : Layer.text(text,
+            kind: kind,
+            pos: pos,
+            width: width,
+            scale: scale,
+            rotation: rotation,
+            flipped: flipped);
+    c.start = start;
+    c.end = end;
+    c.keys.addAll(keys);
+    return c;
+  }
+
   Layer copyAt(Xform x, Offset shift) {
-    if (kind == LayerKind.image) {
-      return Layer.image(file!,
-          pos: x.pos + shift,
-          width: width,
-          scale: x.scale,
-          rotation: x.rotation,
-          flipped: flipped);
-    }
-    return Layer.text(text,
-        kind: kind,
-        pos: x.pos + shift,
-        width: width,
-        scale: x.scale,
-        rotation: x.rotation,
-        flipped: flipped);
+    final c = kind == LayerKind.image
+        ? Layer.image(file!,
+            pos: x.pos + shift,
+            width: width,
+            scale: x.scale,
+            rotation: x.rotation,
+            flipped: flipped)
+        : Layer.text(text,
+            kind: kind,
+            pos: x.pos + shift,
+            width: width,
+            scale: x.scale,
+            rotation: x.rotation,
+            flipped: flipped);
+    c.start = start;
+    c.end = end;
+    return c;
   }
 
   Xform at(double t) {
@@ -104,12 +135,12 @@ class Layer {
     return keys.last.x;
   }
 
-  void setKey(double t, Xform x) {
+  void setKey(double t, Xform x, {String? tag}) {
     final i = keys.indexWhere((k) => (k.time - t).abs() < 0.05);
     if (i >= 0) {
-      keys[i] = Keyframe(keys[i].time, x);
+      keys[i] = Keyframe(keys[i].time, x, keys[i].tag);
     } else {
-      keys.add(Keyframe(t, x));
+      keys.add(Keyframe(t, x, tag));
       keys.sort((a, b) => a.time.compareTo(b.time));
     }
   }
